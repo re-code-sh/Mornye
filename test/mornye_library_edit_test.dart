@@ -71,7 +71,7 @@ const _labels = [
   'Genres',
   'Folders',
   'Downloads',
-  'Favorites',
+  'Loved',
 ];
 
 Future<SharedPreferences> _pump(
@@ -320,12 +320,12 @@ void main() {
       'Genres',
       'Folders',
       'Downloads',
-      'Favorites',
+      'Loved',
     ]);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Favorites shows the loved count and opens Loved', (
+  testWidgets('Loved shows the loved count and opens Loved', (
     tester,
   ) async {
     await _pump(tester, lovedCount: 3);
@@ -338,10 +338,11 @@ void main() {
       ),
       findsOneWidget,
     );
-    await tester.tap(find.text('Favorites'));
+    await tester.tap(find.text('Loved'));
     await tester.pumpAndSettle();
-    // The Loved page shows its title in the app bar and the large header.
-    expect(find.text('Loved'), findsNWidgets(2));
+    // The Loved page shows its title in the app bar and the large header,
+    // over the row behind it.
+    expect(find.text('Loved'), findsNWidgets(3));
     expect(find.text('Loved song 0'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

@@ -787,10 +787,6 @@
     "description": "Tooltip of the Library header button that lets the person choose which Library sections show and drag them into another order"
   },
   "libraryEmptyCollection": "Your music will appear here",
-  "libraryFavorites": "Favorites",
-  "@libraryFavorites": {
-    "description": "Library row with the listener's loved songs"
-  },
   "libraryFolders": "Folders",
   "@libraryFolders": {
     "description": "Library view that browses downloaded and scanned songs by the folders their files are in"

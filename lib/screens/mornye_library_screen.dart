@@ -360,7 +360,7 @@ class _MornyeLibraryScreenState extends ConsumerState<MornyeLibraryScreen>
     ),
     LibrarySection.favorites => (
       Icons.star_outline,
-      context.l10n.libraryFavorites,
+      context.l10n.collectionLoved,
     ),
   };
 
