@@ -340,9 +340,9 @@ void main() {
     );
     await tester.tap(find.text('Loved'));
     await tester.pumpAndSettle();
-    // The Loved page shows its title in the app bar and the large header,
-    // over the row behind it.
-    expect(find.text('Loved'), findsNWidgets(3));
+    // The Loved page shows its title in the app bar and the large header.
+    // The row behind it is offstage once the page is open.
+    expect(find.text('Loved'), findsNWidgets(2));
     expect(find.text('Loved song 0'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
