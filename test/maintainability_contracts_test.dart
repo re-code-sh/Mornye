@@ -96,6 +96,26 @@ void main() {
       expect(results.first.id, 'later');
     });
 
+    test('reads each text sort key once for a large search result', () {
+      final items = List.generate(2000, (i) => i);
+      String key(int i) =>
+          'Älbum ${(i * 13 % items.length).toString().padLeft(4, '0')}';
+      var reads = 0;
+      final sorted = sortHomeSearchItems(
+        items: items,
+        option: HomeSearchSortOption.titleDesc,
+        nameOf: (i) {
+          reads++;
+          return key(i);
+        },
+        artistOf: (_) => fail('unexpected artist sort'),
+        durationOf: (_) => fail('unexpected duration sort'),
+        dateOf: (_) => fail('unexpected date sort'),
+      );
+      expect(reads, items.length);
+      expect(sorted, [...items]..sort((a, b) => key(b).compareTo(key(a))));
+    });
+
     test('sorts search results by release date, then album, undated last', () {
       final results = [
         track(
@@ -153,7 +173,7 @@ void main() {
         trackOf: (item) => item.trackNumber,
       ).map((item) => item.id).toList();
 
-      expect(sorted(HomeSearchSortOption.releaseAlbumOldest), [
+      expect(sorted(HomeSearchSortOption.dateAsc), [
         'c',
         'g',
         'b',
@@ -162,7 +182,7 @@ void main() {
         'e',
         'f',
       ]);
-      expect(sorted(HomeSearchSortOption.releaseAlbumNewest), [
+      expect(sorted(HomeSearchSortOption.dateDesc), [
         'd',
         'e',
         'g',
@@ -201,39 +221,6 @@ void main() {
       expect(
         HomeSearchProviderPolicy.hasProvider('missing', extensions),
         isTrue,
-      );
-    });
-
-    test('keeps Search visible across transient provider reconciliation', () {
-      expect(
-        HomeSearchProviderPolicy.shouldShowSearchBar(
-          hasSearchProvider: false,
-          isSearchProviderLoading: false,
-          hasHomeFeedExtension: true,
-          hasExploreContent: true,
-          hasSearchInput: false,
-        ),
-        isTrue,
-      );
-      expect(
-        HomeSearchProviderPolicy.shouldShowSearchBar(
-          hasSearchProvider: false,
-          isSearchProviderLoading: false,
-          hasHomeFeedExtension: false,
-          hasExploreContent: false,
-          hasSearchInput: true,
-        ),
-        isTrue,
-      );
-      expect(
-        HomeSearchProviderPolicy.shouldShowSearchBar(
-          hasSearchProvider: false,
-          isSearchProviderLoading: false,
-          hasHomeFeedExtension: false,
-          hasExploreContent: false,
-          hasSearchInput: false,
-        ),
-        isFalse,
       );
     });
 

@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:audio_service/audio_service.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +12,7 @@ import 'package:mornye/services/lyrics_translation.dart';
 import 'package:mornye/services/source_metadata_events.dart';
 import 'package:mornye/theme/app_theme.dart';
 import 'package:mornye/utils/lyrics_parser.dart';
+import 'package:mornye/widgets/app_action_button.dart';
 import 'package:mornye/widgets/lyrics_translation_editor_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -113,6 +112,9 @@ void main() {
     expect(find.text('Add translation'), findsOneWidget);
     expect(find.text('Hello there'), findsOneWidget);
     expect(find.text('Second line'), findsOneWidget);
+    // Nothing to change yet, so no note on what an edit drops.
+    expect(find.textContaining('word-by-word timing'), findsNothing);
+    expect(find.textContaining('Translation into'), findsOneWidget);
 
     await tester.enterText(
       find.byKey(const ValueKey('lyrics-translation-field-0')),
@@ -124,13 +126,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    String tag(int ms, String text) =>
-        '[x-translation:$ms:${base64.encode(utf8.encode(text))}]';
     expect(saved, [
       (
         '/music/Album/song.flac',
         '[00:00.00]Hello there\n'
-            '${tag(0, 'سلام')}\n'
+            '[x-translated:0:سلام]\n'
             '[00:03.00]Second line',
       ),
     ]);
@@ -139,6 +139,78 @@ void main() {
       'سلام',
       null,
     ]);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Save says why it is off once another song plays', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(390, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final saved = <String>[];
+    final metadata = PlayerMetadataController(
+      readMetadata: (path) async => {'lyrics': '[00:00.00]Hello there'},
+      parseLyrics: (raw) async => LyricsParser.parse(raw),
+      saveOnlineLyrics: (source, raw) async => saved.add(source),
+      metadataEvents: _Events(),
+    );
+    addTearDown(metadata.dispose);
+    const song = MediaItem(
+      id: '/music/Album/song.flac',
+      title: 'Song',
+      extras: {'source': '/music/Album/song.flac'},
+    );
+    await metadata.load(song);
+    await tester.pumpWidget(
+      _app(
+        overrides: [
+          lyricsAiKeyStoreProvider.overrideWithValue(MemoryLyricsAiKeyStore()),
+          lyricsTranslationCacheProvider.overrideWithValue(_MemoryCache()),
+        ],
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => openLyricsTranslationEditor(context, metadata),
+              child: const Text('Open editor'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open editor'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('lyrics-translation-field-0')),
+      'Hola',
+    );
+    await tester.pumpAndSettle();
+    const note = 'This song is no longer playing';
+    expect(find.textContaining(note), findsNothing);
+    AppActionButton save() => tester.widget<AppActionButton>(
+      find.byKey(const ValueKey('lyrics-translation-editor-save')),
+    );
+    expect(save().onPressed, isNotNull);
+
+    await metadata.load(
+      const MediaItem(
+        id: '/music/Album/next.flac',
+        title: 'Next',
+        extras: {'source': '/music/Album/next.flac'},
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining(note), findsOneWidget);
+    expect(save().onPressed, isNull);
+
+    await metadata.load(song);
+    await tester.pumpAndSettle();
+    expect(find.textContaining(note), findsNothing);
+    expect(save().onPressed, isNotNull);
+    expect(saved, isEmpty);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -224,6 +296,7 @@ void main() {
 
     expect(find.text('Edit translation'), findsOneWidget);
     expect(find.text('سلام قدیمی'), findsOneWidget);
+    expect(find.textContaining('word-by-word timing'), findsOneWidget);
 
     await tester.enterText(
       find.byKey(const ValueKey('lyrics-translation-field-0')),
@@ -236,11 +309,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(saved.length, 1);
-    expect(saved.single.$2, contains(base64.encode(utf8.encode('سلام تازه'))));
-    expect(
-      saved.single.$2,
-      isNot(contains(base64.encode(utf8.encode('سلام قدیمی')))),
-    );
+    expect(saved.single.$2, contains('[x-translated:0:سلام تازه]'));
+    expect(saved.single.$2, isNot(contains('سلام قدیمی')));
     // The cache now holds the edit, so the old AI text cannot come back.
     final stored = await cache.read(key);
     expect(stored?.translations, ['سلام تازه', 'خط دوم']);

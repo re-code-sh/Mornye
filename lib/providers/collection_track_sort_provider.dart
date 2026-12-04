@@ -12,30 +12,16 @@ final _log = AppLogger('CollectionTrackSort');
 
 /// How a playlist, Liked Songs or the Wishlist lists its songs. [custom] is
 /// the saved order, the one Edit order changes.
-enum CollectionTrackSort {
-  custom,
-  title,
-  artist,
-  album,
-  latest,
-  releaseAlbumNewest,
-  releaseAlbumOldest,
-}
+enum CollectionTrackSort { custom, title, artist, album, latest, release }
 
-/// Release dates for the release-album sorts, in the chosen direction. A
-/// song without a release date always sorts last, in both directions.
-int _compareReleaseDates(
-  String? first,
-  String? second, {
-  required bool newest,
-}) {
+/// Release dates newest first; a song without one sorts last.
+int _compareReleaseDates(String? first, String? second) {
   final firstDate = (first ?? '').trim();
   final secondDate = (second ?? '').trim();
   if (firstDate.isEmpty && secondDate.isEmpty) return 0;
   if (firstDate.isEmpty) return 1;
   if (secondDate.isEmpty) return -1;
-  final order = firstDate.compareTo(secondDate);
-  return newest ? -order : order;
+  return secondDate.compareTo(firstDate);
 }
 
 /// The key of a user playlist in [collectionTrackSortsProvider]; Liked Songs
@@ -50,6 +36,18 @@ List<CollectionTrackEntry> sortCollectionEntries(
 ) {
   if (sort == CollectionTrackSort.custom || entries.length < 2) return entries;
   int byName(String a, String b) => compareNaturally(a.trim(), b.trim());
+  // Album, then disc and track number, then title.
+  int inAlbumOrder(CollectionTrackEntry a, CollectionTrackEntry b) {
+    final x = a.track;
+    final y = b.track;
+    final album = byName(x.albumName, y.albumName);
+    if (album != 0) return album;
+    final disc = (x.discNumber ?? 1).compareTo(y.discNumber ?? 1);
+    if (disc != 0) return disc;
+    final number = (x.trackNumber ?? 999).compareTo(y.trackNumber ?? 999);
+    return number != 0 ? number : byName(x.name, y.name);
+  }
+
   int compare(CollectionTrackEntry a, CollectionTrackEntry b) {
     final x = a.track;
     final y = b.track;
@@ -60,30 +58,14 @@ List<CollectionTrackEntry> sortCollectionEntries(
         return byName(x.name, y.name);
       case CollectionTrackSort.artist:
         final artist = byName(x.artistName, y.artistName);
-        return artist != 0 ? artist : byName(x.name, y.name);
+        return artist != 0 ? artist : inAlbumOrder(a, b);
       case CollectionTrackSort.album:
-        final album = byName(x.albumName, y.albumName);
-        if (album != 0) return album;
-        final disc = (x.discNumber ?? 1).compareTo(y.discNumber ?? 1);
-        if (disc != 0) return disc;
-        return (x.trackNumber ?? 999).compareTo(y.trackNumber ?? 999);
+        return inAlbumOrder(a, b);
       case CollectionTrackSort.latest:
         return b.addedAt.compareTo(a.addedAt);
-      case CollectionTrackSort.releaseAlbumNewest:
-      case CollectionTrackSort.releaseAlbumOldest:
-        final date = _compareReleaseDates(
-          x.releaseDate,
-          y.releaseDate,
-          newest: sort == CollectionTrackSort.releaseAlbumNewest,
-        );
-        if (date != 0) return date;
-        final album = byName(x.albumName, y.albumName);
-        if (album != 0) return album;
-        final disc = (x.discNumber ?? 1).compareTo(y.discNumber ?? 1);
-        if (disc != 0) return disc;
-        final number = (x.trackNumber ?? 999).compareTo(y.trackNumber ?? 999);
-        if (number != 0) return number;
-        return byName(x.name, y.name);
+      case CollectionTrackSort.release:
+        final date = _compareReleaseDates(x.releaseDate, y.releaseDate);
+        return date != 0 ? date : inAlbumOrder(a, b);
     }
   }
 

@@ -39,7 +39,7 @@ const _alphabeticalSorts = {'a-z', 'z-a'};
 const _artistSorts = {'artist-asc', 'artist-desc'};
 const _albumSorts = {'album-asc', 'album-desc'};
 const _dateSorts = {'latest', 'oldest'};
-const _releaseAlbumSorts = {'release-album-newest', 'release-album-oldest'};
+const _releaseSorts = {'release-newest', 'release-oldest'};
 
 extension _QueueTabSections on _QueueTabState {
   Iterable<String> get _availableLibrarySortModes {
@@ -68,8 +68,6 @@ extension _QueueTabSections on _QueueTabState {
       'year-desc' => l10n.libraryFilterSortYearDesc,
       'release-newest' => l10n.searchSortDateNewest,
       'release-oldest' => l10n.searchSortDateOldest,
-      'release-album-newest' => l10n.libraryFilterSortReleaseAlbumNewest,
-      'release-album-oldest' => l10n.libraryFilterSortReleaseAlbumOldest,
       'genre-asc' => l10n.libraryFilterSortGenreAsc,
       'genre-desc' => l10n.libraryFilterSortGenreDesc,
       _ => l10n.libraryFilterSortLatest,
@@ -91,14 +89,14 @@ extension _QueueTabSections on _QueueTabState {
     if (_dateSorts.contains(_sortMode)) {
       return _monthYearFormat(context).format(item.addedAt);
     }
-    if (_releaseAlbumSorts.contains(_sortMode)) {
+    if (_releaseSorts.contains(_sortMode)) {
       return _releaseSectionLabel(context, item);
     }
     return null;
   }
 
   /// Release month and year, or just the year when the release date names
-  /// no month, for the release-album sort's section headers. Undated items
+  /// no month, for the release date sort's section headers. Undated items
   /// have no header and fall to the end of the list.
   String? _releaseSectionLabel(BuildContext context, UnifiedLibraryItem item) {
     final date =
@@ -242,9 +240,7 @@ extension _QueueTabSections on _QueueTabState {
                 'year-asc' ||
                 'year-desc' ||
                 'release-newest' ||
-                'release-oldest' ||
-                'release-album-newest' ||
-                'release-album-oldest' => Icons.event_outlined,
+                'release-oldest' => Icons.event_outlined,
                 'genre-asc' || 'genre-desc' => Icons.category_outlined,
                 'size-desc' || 'size-asc' => Icons.storage_outlined,
                 _ => Icons.schedule,
@@ -433,8 +429,9 @@ extension _QueueTabSections on _QueueTabState {
   /// Albums | Singles switch at the top of the Albums page.
   Widget _buildAlbumsModeToggle(BuildContext context) {
     final l10n = context.l10n;
+    final inset = 16 + wideListInset(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      padding: EdgeInsets.fromLTRB(inset, 8, inset, 0),
       child: Align(
         alignment: AlignmentDirectional.centerStart,
         child: LibraryViewToggle(
@@ -461,7 +458,14 @@ extension _QueueTabSections on _QueueTabState {
       builder: (context, ref, _) {
         final state = ref.watch(libraryBrowseProvider(request));
         final entries = state.value?.entries ?? const <LibraryBrowseEntry>[];
-        final sections = _initialSections(entries);
+        final cached = _artistSectionsCache;
+        final List<_LibrarySection> sections;
+        if (cached != null && identical(cached.$1, entries)) {
+          sections = cached.$2;
+        } else {
+          sections = _initialSections(entries);
+          _artistSectionsCache = (entries, sections);
+        }
         void openArtist(String artist) =>
             pushPage<void>(context, (_) => LibraryArtistScreen(artist: artist));
         final content = CustomScrollView(
@@ -470,6 +474,15 @@ extension _QueueTabSections on _QueueTabState {
               const SliverFillRemaining(
                 hasScrollBody: false,
                 child: Center(child: AppLoadingIndicator()),
+              )
+            else if (state.hasError && entries.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: _browseLoadFailed(
+                  context,
+                  title: context.l10n.libraryArtistsLoadFailed,
+                  onRetry: () => ref.invalidate(libraryBrowseProvider(request)),
+                ),
               )
             else if (entries.isEmpty)
               SliverFillRemaining(
@@ -555,13 +568,29 @@ extension _QueueTabSections on _QueueTabState {
       builder: (context, ref, _) {
         final state = ref.watch(libraryGenresProvider);
         final entries = state.value ?? const <LibraryBrowseEntry>[];
-        final sections = _initialSections(entries);
+        final cached = _genreSectionsCache;
+        final List<_LibrarySection> sections;
+        if (cached != null && identical(cached.$1, entries)) {
+          sections = cached.$2;
+        } else {
+          sections = _initialSections(entries);
+          _genreSectionsCache = (entries, sections);
+        }
         final content = CustomScrollView(
           slivers: [
             if (state.isLoading && entries.isEmpty)
               const SliverFillRemaining(
                 hasScrollBody: false,
                 child: Center(child: AppLoadingIndicator()),
+              )
+            else if (state.hasError && entries.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: _browseLoadFailed(
+                  context,
+                  title: context.l10n.libraryGenresLoadFailed,
+                  onRetry: () => ref.invalidate(libraryGenresProvider),
+                ),
               )
             else if (entries.isEmpty)
               SliverFillRemaining(
@@ -619,6 +648,24 @@ extension _QueueTabSections on _QueueTabState {
           child: content,
         );
       },
+    );
+  }
+
+  /// A browse page that could not load, as the Folders page shows it.
+  Widget _browseLoadFailed(
+    BuildContext context, {
+    required String title,
+    required VoidCallback onRetry,
+  }) {
+    return EmptyState(
+      icon: Icons.error_outline,
+      title: title,
+      action: ExpressiveButton(
+        text: true,
+        icon: const Icon(Icons.refresh),
+        onPressed: onRetry,
+        child: Text(context.l10n.dialogRetry),
+      ),
     );
   }
 }
@@ -757,9 +804,10 @@ class _BrowseRow extends StatelessWidget {
               colorScheme: colors,
               cacheWidth: (52 * MediaQuery.devicePixelRatioOf(context)).ceil(),
               iconSize: 24,
+              songFile: entry.samplePath,
             ),
     );
-    return Padding(
+    final row = Padding(
       padding: EdgeInsets.fromLTRB(16, first ? 0 : 1, 16, last ? 4 : 1),
       child: Material(
         color: settingsGroupColor(context),
@@ -808,6 +856,34 @@ class _BrowseRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+    return Consumer(
+      builder: (context, ref, child) => DesktopContextMenuRegion(
+        touch: true,
+        onContextMenu: (position) => showContextMenu(
+          context,
+          position: position,
+          groups: [
+            [
+              ContextMenuAction(
+                icon: Icons.open_in_new,
+                label: context.l10n.desktopMenuOpen,
+                onSelected: onTap,
+              ),
+              homePinMenuAction(
+                context,
+                ref,
+                homePinOfBrowseEntry(
+                  entry,
+                  artist ? HomePinKind.artist : HomePinKind.genre,
+                ),
+              ),
+            ],
+          ],
+        ),
+        child: child!,
+      ),
+      child: row,
     );
   }
 }

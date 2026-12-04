@@ -15,7 +15,6 @@ import 'package:mornye/services/link/desktop/link_desktop_host.dart';
 import 'package:mornye/theme/app_theme.dart';
 import 'package:mornye/theme/mornye_theme.dart';
 import 'package:mornye/utils/desktop_platform.dart';
-import 'package:mornye/widgets/album_detail_header.dart';
 import 'package:mornye/widgets/collection_reorder_sliver.dart';
 import 'package:mornye/widgets/desktop/track_list_table.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -174,8 +173,23 @@ List<String> _shown(WidgetTester tester, {bool desktop = false}) {
   );
 }
 
+Future<void> _openMore(WidgetTester tester) async {
+  await tester.tap(findByTooltip('Show menu').hitTestable().first);
+  await tester.pumpAndSettle();
+}
+
 Future<void> _pick(WidgetTester tester, String label) async {
-  await tester.tap(findByTooltip('Sort Songs').hitTestable().first);
+  if (isDesktopPlatform) {
+    await tester.tap(findByTooltip('Sort Songs').hitTestable().first);
+  } else {
+    // A phone keeps Sort as the first row of More.
+    expect(findByTooltip('Sort Songs'), findsNothing);
+    await _openMore(tester);
+    await tester.tap(find.text('Sort Songs'));
+  }
+  await tester.pumpAndSettle();
+  // The last choices start below the menu's edge.
+  await tester.ensureVisible(find.text(label));
   await tester.pumpAndSettle();
   await tester.tap(find.text(label));
   await tester.pumpAndSettle();
@@ -209,7 +223,7 @@ void main() {
     expect(_keys(_entries), ['a', 'b', 'c']);
   });
 
-  test('release-album sorts keep albums whole on a release timeline, '
+  test('the release date sort keeps albums whole, newest first and '
       'undated last', () {
     List<String> sorted(CollectionTrackSort sort) =>
         _keys(sortCollectionEntries(_dated, sort));
@@ -217,16 +231,7 @@ void main() {
     // The May album's second track is named Zebra, so only the track
     // number can keep the album in order; Amber shares the May date and
     // sorts before Blue by album name.
-    expect(sorted(CollectionTrackSort.releaseAlbumOldest), [
-      'c',
-      'g',
-      'b',
-      'a',
-      'd',
-      'e',
-      'f',
-    ]);
-    expect(sorted(CollectionTrackSort.releaseAlbumNewest), [
+    expect(sorted(CollectionTrackSort.release), [
       'd',
       'e',
       'g',
@@ -271,20 +276,14 @@ void main() {
     }
   }
 
-  testWidgets('a release-album choice is offered in the sort menu and saved', (
+  testWidgets('the release date choice is offered in the sort menu and saved', (
     tester,
   ) async {
     await _open(tester);
-    await tester.tap(findByTooltip('Sort Songs').hitTestable().first);
-    await tester.pumpAndSettle();
-    final option = find.text('Release date, then album (Oldest first)');
-    await tester.ensureVisible(option);
-    await tester.pumpAndSettle();
-    await tester.tap(option);
-    await tester.pumpAndSettle();
+    await _pick(tester, 'Release Date (Newest)');
     final prefs = await SharedPreferences.getInstance();
     expect(jsonDecode(prefs.getString('collection_track_sorts')!), {
-      'playlist:mix': 'releaseAlbumOldest',
+      'playlist:mix': 'release',
     });
     expect(tester.takeException(), isNull);
   });
@@ -307,8 +306,7 @@ void main() {
     await _open(tester);
     await _pick(tester, 'Title (A-Z)');
 
-    await tester.tap(find.byType(HeaderMoreButton));
-    await tester.pumpAndSettle();
+    await _openMore(tester);
     await tester.tap(find.text('Edit order'));
     await tester.pumpAndSettle();
 
