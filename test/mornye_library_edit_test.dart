@@ -5,8 +5,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mornye/l10n/l10n.dart';
 import 'package:mornye/models/library_layout.dart';
 import 'package:mornye/models/settings.dart';
+import 'package:mornye/models/track.dart';
 import 'package:mornye/providers/download_history_provider.dart';
 import 'package:mornye/providers/library_browse_provider.dart';
+import 'package:mornye/providers/library_collections_provider.dart';
+import 'package:mornye/providers/local_library_provider.dart';
+import 'package:mornye/providers/music_player_provider.dart';
 import 'package:mornye/providers/settings_provider.dart';
 import 'package:mornye/screens/mornye_library_screen.dart';
 import 'package:mornye/theme/mornye_theme.dart';
@@ -28,6 +32,37 @@ class _History extends DownloadHistoryNotifier {
   DownloadHistoryState build() => DownloadHistoryState();
 }
 
+class _Collections extends LibraryCollectionsNotifier {
+  _Collections(this.loved);
+
+  final List<CollectionTrackEntry> loved;
+
+  @override
+  LibraryCollectionsState build() =>
+      LibraryCollectionsState(isLoaded: true, loved: loved);
+}
+
+class _Library extends LocalLibraryNotifier {
+  @override
+  LocalLibraryState build() => LocalLibraryState();
+}
+
+List<CollectionTrackEntry> _lovedEntries(int count) => [
+  for (var i = 0; i < count; i++)
+    CollectionTrackEntry(
+      key: 'local:loved-$i',
+      track: Track(
+        id: 'loved-$i',
+        name: 'Loved song $i',
+        artistName: 'Loved artist',
+        albumName: 'Loved album',
+        duration: 180,
+        trackNumber: i + 1,
+      ),
+      addedAt: DateTime(2026, 12, 4),
+    ),
+];
+
 const _labels = [
   'Playlists',
   'Artists',
@@ -36,6 +71,7 @@ const _labels = [
   'Genres',
   'Folders',
   'Downloads',
+  'Favorites',
 ];
 
 Future<SharedPreferences> _pump(
@@ -44,6 +80,7 @@ Future<SharedPreferences> _pump(
   bool reduceMotion = false,
   double textScale = 1,
   List<String>? opened,
+  int lovedCount = 0,
 }) async {
   SharedPreferences.setMockInitialValues({});
   final preferences = await SharedPreferences.getInstance();
@@ -59,6 +96,17 @@ Future<SharedPreferences> _pump(
           ),
         ),
         downloadHistoryProvider.overrideWith(_History.new),
+        libraryCollectionsProvider.overrideWith(
+          () => _Collections(_lovedEntries(lovedCount)),
+        ),
+        localLibraryProvider.overrideWith(_Library.new),
+        downloadHistoryVisibleBatchExistsProvider.overrideWith(
+          (ref, request) => const {},
+        ),
+        localLibraryCoverProvider.overrideWith((ref, request) async => null),
+        currentMediaItemProvider.overrideWithBuild(
+          (ref, notifier) => Stream.value(null),
+        ),
         libraryBrowsePageLoaderProvider.overrideWithValue(
           (page) async => const LibraryBrowsePage([
             LibraryBrowseEntry(
@@ -136,6 +184,7 @@ void main() {
         LibrarySection.genres,
         LibrarySection.folders,
         LibrarySection.downloads,
+        LibrarySection.favorites,
       ]);
       expect(layout.shows(LibrarySection.albums), isFalse);
       expect(layout.shownSections, isNot(contains(LibrarySection.albums)));
@@ -271,7 +320,29 @@ void main() {
       'Genres',
       'Folders',
       'Downloads',
+      'Favorites',
     ]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Favorites shows the loved count and opens Loved', (
+    tester,
+  ) async {
+    await _pump(tester, lovedCount: 3);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Badge &&
+            widget.label is Text &&
+            (widget.label as Text).data == '3',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Favorites'));
+    await tester.pumpAndSettle();
+    // The Loved page shows its title in the app bar and the large header.
+    expect(find.text('Loved'), findsNWidgets(2));
+    expect(find.text('Loved song 0'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

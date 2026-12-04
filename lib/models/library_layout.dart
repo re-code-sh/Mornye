@@ -10,6 +10,7 @@ enum LibrarySection {
   genres,
   folders,
   downloads,
+  favorites,
 }
 
 /// Which Library overview rows show and in what order. The default value is

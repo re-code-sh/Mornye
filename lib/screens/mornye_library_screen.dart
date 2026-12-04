@@ -13,6 +13,7 @@ import 'package:mornye/models/library_layout.dart';
 import 'package:mornye/models/unified_library_item.dart';
 import 'package:mornye/providers/download_queue_provider.dart';
 import 'package:mornye/providers/library_browse_provider.dart';
+import 'package:mornye/providers/library_collections_provider.dart';
 import 'package:mornye/providers/library_genres_provider.dart';
 import 'package:mornye/providers/local_library_provider.dart';
 import 'package:mornye/providers/music_player_provider.dart';
@@ -21,6 +22,7 @@ import 'package:mornye/screens/downloaded_album_screen.dart';
 import 'package:mornye/screens/library_artist_screen.dart';
 import 'package:mornye/screens/library_directory_screen.dart';
 import 'package:mornye/screens/library_mix_screen.dart';
+import 'package:mornye/screens/library_tracks_folder_screen.dart';
 import 'package:mornye/screens/listening_rewind_screen.dart';
 import 'package:mornye/screens/local_album_screen.dart';
 import 'package:mornye/services/album_completeness.dart';
@@ -356,6 +358,10 @@ class _MornyeLibraryScreenState extends ConsumerState<MornyeLibraryScreen>
       Icons.download_for_offline_outlined,
       context.l10n.libraryDownloads,
     ),
+    LibrarySection.favorites => (
+      Icons.star_outline,
+      context.l10n.libraryFavorites,
+    ),
   };
 
   void _openSection(LibrarySection section) => switch (section) {
@@ -368,6 +374,14 @@ class _MornyeLibraryScreenState extends ConsumerState<MornyeLibraryScreen>
       pushPage<void>(context, (_) => const LibraryDirectoryScreen()),
     ),
     LibrarySection.downloads => widget.onOpenSection('downloads'),
+    LibrarySection.favorites => unawaited(
+      pushPage<void>(
+        context,
+        (_) => const LibraryTracksFolderScreen(
+          mode: LibraryTracksFolderMode.loved,
+        ),
+      ),
+    ),
   };
 
   /// The overview's rows: the person's sections, every one while editing,
@@ -412,19 +426,31 @@ class _MornyeLibraryScreenState extends ConsumerState<MornyeLibraryScreen>
                   ? () => _moveSection(index, index + 1)
                   : null,
             );
-            if (section != LibrarySection.downloads) {
-              return KeyedSubtree(key: ValueKey(section), child: row());
-            }
-            return Consumer(
-              key: ValueKey(section),
-              builder: (context, ref, _) => row(
-                badge: ref.watch(
-                  downloadQueueLookupProvider.select(
-                    (s) => s.notCompletedItemIds.length,
+            if (section == LibrarySection.downloads) {
+              return Consumer(
+                key: ValueKey(section),
+                builder: (context, ref, _) => row(
+                  badge: ref.watch(
+                    downloadQueueLookupProvider.select(
+                      (s) => s.notCompletedItemIds.length,
+                    ),
                   ),
                 ),
-              ),
-            );
+              );
+            }
+            if (section == LibrarySection.favorites) {
+              return Consumer(
+                key: ValueKey(section),
+                builder: (context, ref, _) => row(
+                  badge: ref.watch(
+                    libraryCollectionsProvider.select(
+                      (s) => s.lovedCount,
+                    ),
+                  ),
+                ),
+              );
+            }
+            return KeyedSubtree(key: ValueKey(section), child: row());
           },
         ),
       ),
