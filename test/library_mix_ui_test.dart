@@ -150,6 +150,12 @@ void main() {
     addTearDown(tickers.dispose);
     await _pumpHome(tester, mornye: true, mixes: [_mix], tickers: tickers);
     final banner = find.byType(MornyeMixBanner);
+    await tester.scrollUntilVisible(
+      banner,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump(const Duration(seconds: 1));
     expect(banner, findsOneWidget);
     final made = tester.widget<MornyeMixBanner>(banner);
     expect(DecorativePhase.debugClockRunning, isTrue);

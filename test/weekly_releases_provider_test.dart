@@ -10,6 +10,7 @@ import 'package:mornye/models/track.dart';
 import 'package:mornye/providers/extension_provider.dart';
 import 'package:mornye/providers/library_collections_provider.dart';
 import 'package:mornye/providers/settings_provider.dart';
+import 'package:mornye/providers/startup_settled_provider.dart';
 import 'package:mornye/providers/weekly_releases_provider.dart';
 import 'package:mornye/services/platform_bridge.dart';
 
@@ -71,7 +72,7 @@ Extension _extension(String id, {bool enabled = true}) => Extension(
   _Extensions extensions,
   _Settings settings,
 })
-_scope({bool loaded = true, bool initialized = true}) {
+_scope({bool loaded = true, bool initialized = true, bool settled = true}) {
   final collections = _Collections(
     LibraryCollectionsState(
       isLoaded: loaded,
@@ -90,6 +91,7 @@ _scope({bool loaded = true, bool initialized = true}) {
       libraryCollectionsProvider.overrideWith(() => collections),
       extensionProvider.overrideWith(() => extensions),
       settingsProvider.overrideWith(() => settings),
+      startupSettledProvider.overrideWithBuild((ref, notifier) => settled),
     ],
   );
   addTearDown(container.dispose);
@@ -191,6 +193,17 @@ void main() {
       response!.complete();
       await pumpEventQueue();
       expect(names(container), ['Example release']);
+    });
+
+    test('asks no provider before startup settles', () async {
+      saveCatalog();
+      final container = _scope(settled: false).container;
+      final subscription = container.listen(homeNewReleasesProvider, (_, _) {});
+      addTearDown(subscription.close);
+
+      await pumpEventQueue();
+      expect(names(container), ['Saved release']);
+      expect(metadataCalls, 0);
     });
 
     test('asks no provider before extensions start', () async {

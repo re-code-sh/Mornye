@@ -15,6 +15,7 @@ import 'package:mornye/services/saf_migration_prompt_store.dart';
 import 'package:mornye/providers/download_queue_provider.dart';
 import 'package:mornye/providers/explore_provider.dart';
 import 'package:mornye/providers/extension_auto_update_provider.dart';
+import 'package:mornye/providers/startup_settled_provider.dart';
 import 'package:mornye/providers/extension_provider.dart';
 import 'package:mornye/providers/music_player_provider.dart';
 import 'package:mornye/providers/network_upload_provider.dart';
@@ -146,6 +147,7 @@ class _MainShellState extends ConsumerState<MainShell>
   bool _usbVolumeWarningShown = false;
   StreamSubscription<String>? _shareSubscription;
   StreamSubscription<List<OpenAudioFile>>? _audioOpenSubscription;
+  ProviderSubscription<bool>? _storeCheckSub;
   DateTime? _lastBackPress;
   late final PageBackSwipe _backSwipe = PageBackSwipe(_backNavigators);
   final GlobalKey<NavigatorState> _homeTabNavigatorKey =
@@ -351,11 +353,22 @@ class _MainShellState extends ConsumerState<MainShell>
       if (!mounted) return;
       unawaited(_pointAtMovedSearch());
       unawaited(_restorePlayback());
-      // Off the startup path: waits for extensions, then fills the Store
-      // badge and installs updates without the Store tab being opened.
-      unawaited(
-        ref.read(extensionAutoUpdateProvider.notifier).checkAfterStartup(),
-      );
+      // Off the startup path: once startup has settled, waits for
+      // extensions, then fills the Store badge and installs updates
+      // without the Store tab being opened. The catalog fetch used to
+      // start with the first frame, in the middle of the cold start.
+      _storeCheckSub = ref.listenManual<bool>(startupSettledProvider, (
+        _,
+        settled,
+      ) {
+        if (!settled) return;
+        _storeCheckSub?.close();
+        _storeCheckSub = null;
+        if (!mounted) return;
+        unawaited(
+          ref.read(extensionAutoUpdateProvider.notifier).checkAfterStartup(),
+        );
+      }, fireImmediately: true);
       if (ref.read(settingsProvider).usesBuiltInPlayer) {
         unawaited(() async {
           // Feeds wait behind the extensions, and refresh without them too.
@@ -559,6 +572,7 @@ class _MainShellState extends ConsumerState<MainShell>
     ShellNavigationService.unregisterTabSelectionHandler(this);
     _shareSubscription?.cancel();
     _audioOpenSubscription?.cancel();
+    _storeCheckSub?.close();
     _pageController.dispose();
     _tabJumpOpacity.dispose();
     _tabJumpScaleCurve.dispose();

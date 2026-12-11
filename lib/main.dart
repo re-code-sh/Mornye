@@ -26,6 +26,7 @@ import 'package:mornye/providers/media_kinds_wiring.dart';
 import 'package:mornye/providers/music_player_provider.dart';
 import 'package:mornye/providers/runtime_profile_provider.dart';
 import 'package:mornye/providers/settings_provider.dart';
+import 'package:mornye/providers/startup_settled_provider.dart';
 import 'package:mornye/providers/theme_provider.dart';
 import 'package:mornye/services/notification_service.dart';
 import 'package:mornye/services/platform_bridge.dart';
@@ -650,6 +651,7 @@ class EagerInitialization extends ConsumerStatefulWidget {
 class _EagerInitializationState extends ConsumerState<EagerInitialization>
     with WidgetsBindingObserver {
   ProviderSubscription<bool>? _localLibraryEnabledSub;
+  ProviderSubscription<bool>? _launchAutoScanSub;
   Timer? _downloadHistoryWarmupTimer;
   Timer? _localLibraryWarmupTimer;
   bool _localLibraryWarmupScheduled = false;
@@ -703,6 +705,7 @@ class _EagerInitializationState extends ConsumerState<EagerInitialization>
     WidgetsBinding.instance.removeObserver(this);
     CoverCacheManager.stopMaintenance();
     _localLibraryEnabledSub?.close();
+    _launchAutoScanSub?.close();
     _downloadHistoryWarmupTimer?.cancel();
     _localLibraryWarmupTimer?.cancel();
     _verificationNotificationSubscription?.cancel();
@@ -878,9 +881,18 @@ class _EagerInitializationState extends ConsumerState<EagerInitialization>
         _updateDesktopLibraryWatcher();
         if (!_autoScanTriggeredOnLaunch) {
           _autoScanTriggeredOnLaunch = true;
-          Future.delayed(const Duration(milliseconds: 500), () {
+          // Reading every file's metadata is the heaviest launch work
+          // there is; it waits until startup has settled instead of
+          // joining shader compilation and the first extension requests.
+          _launchAutoScanSub = ref.listenManual<bool>(startupSettledProvider, (
+            _,
+            settled,
+          ) {
+            if (!settled) return;
+            _launchAutoScanSub?.close();
+            _launchAutoScanSub = null;
             if (mounted) _maybeAutoScanLocalLibrary();
-          });
+          }, fireImmediately: true);
         }
       },
     );

@@ -970,6 +970,27 @@ class PlatformBridge {
     await _invokeVoid('cancelExtensionRequest', {'request_id': requestId});
   }
 
+  /// [future] bounded by [deadline]: past it, the native request is
+  /// cancelled rather than left running behind the caller's back, and the
+  /// caller gets a [TimeoutException]. No deadline, no bound.
+  static Future<T> _withDeadline<T>(
+    Future<T> future,
+    Duration? deadline,
+    String requestId,
+  ) {
+    if (deadline == null) return future;
+    return future.timeout(
+      deadline,
+      onTimeout: () {
+        _cancelExtensionRequestUnawaited(requestId);
+        throw TimeoutException(
+          'Extension request $requestId passed its deadline',
+          deadline,
+        );
+      },
+    );
+  }
+
   static void _cancelCustomSearchInFlightForScope(
     String scopeKey, {
     String? exceptKey,
@@ -2046,27 +2067,36 @@ class PlatformBridge {
   static Future<Map<String, dynamic>> getProviderMetadata(
     String providerId,
     String resourceType,
-    String resourceId,
-  ) {
-    return _cachedInvoke(
-      _providerMetadataCacheKey(providerId, resourceType, resourceId),
-      _metadataCache,
-      _metadataInFlight,
-      _metadataCacheTtl,
-      _metadataPersistentCacheKey,
-      () async {
-        final result = await _channel.invokeMethod('getProviderMetadata', {
-          'provider_id': providerId,
-          'resource_type': resourceType,
-          'resource_id': resourceId,
-        });
-        if (result == null) {
-          throw Exception(
-            'getProviderMetadata returned null for $providerId:$resourceType:$resourceId',
-          );
-        }
-        return _decodeRequiredMapResultAsync(result, 'getProviderMetadata');
-      },
+    String resourceId, {
+    Duration? deadline,
+  }) {
+    final requestId = deadline == null
+        ? ''
+        : _nextExtensionRequestId('providerMetadata', providerId);
+    return _withDeadline(
+      _cachedInvoke(
+        _providerMetadataCacheKey(providerId, resourceType, resourceId),
+        _metadataCache,
+        _metadataInFlight,
+        _metadataCacheTtl,
+        _metadataPersistentCacheKey,
+        () async {
+          final result = await _channel.invokeMethod('getProviderMetadata', {
+            'provider_id': providerId,
+            'resource_type': resourceType,
+            'resource_id': resourceId,
+            'request_id': requestId,
+          });
+          if (result == null) {
+            throw Exception(
+              'getProviderMetadata returned null for $providerId:$resourceType:$resourceId',
+            );
+          }
+          return _decodeRequiredMapResultAsync(result, 'getProviderMetadata');
+        },
+      ),
+      deadline,
+      requestId,
     );
   }
 
@@ -2293,12 +2323,24 @@ class PlatformBridge {
     String extensionId,
     String query, {
     int limit = 20,
+    Duration? deadline,
   }) async {
     _log.d('searchTracksWithMetadataProvider: $extensionId, query="$query"');
-    return _invokeDecoded(
-      _decodeMapListResultAsync,
-      'searchTracksWithMetadataProvider',
-      {'extension_id': extensionId, 'query': query, 'limit': limit},
+    // The native side enforces the same bound, so a passed deadline stops
+    // the extension work instead of only abandoning it here.
+    return _withDeadline(
+      _invokeDecoded(
+        _decodeMapListResultAsync,
+        'searchTracksWithMetadataProvider',
+        {
+          'extension_id': extensionId,
+          'query': query,
+          'limit': limit,
+          if (deadline != null) 'timeout_ms': deadline.inMilliseconds,
+        },
+      ),
+      deadline,
+      '',
     );
   }
 
@@ -2381,6 +2423,7 @@ class PlatformBridge {
     String query, {
     Map<String, dynamic>? options,
     bool cancelPrevious = false,
+    Duration? deadline,
   }) async {
     final optionsJson = options != null ? jsonEncode(options) : '';
     final scopeKey = 'customSearch:${extensionId.trim()}';
@@ -2390,7 +2433,11 @@ class PlatformBridge {
       jsonEncode(_canonicalizeJsonLike(options ?? const <String, dynamic>{})),
     ].join('\n');
     final inFlight = _customSearchInFlight[cacheKey];
-    if (inFlight != null) return _copyMapList(await inFlight.future);
+    if (inFlight != null) {
+      return _copyMapList(
+        await _withDeadline(inFlight.future, deadline, inFlight.requestId),
+      );
+    }
     if (cancelPrevious) {
       _cancelCustomSearchInFlightForScope(scopeKey, exceptKey: cacheKey);
     }
@@ -2430,7 +2477,7 @@ class PlatformBridge {
     );
     _customSearchInFlight[cacheKey] = entry;
     try {
-      return _copyMapList(await future);
+      return _copyMapList(await _withDeadline(future, deadline, requestId));
     } finally {
       if (identical(_customSearchInFlight[cacheKey], entry)) {
         _customSearchInFlight.remove(cacheKey);
@@ -2444,14 +2491,19 @@ class PlatformBridge {
     String extensionId,
     List<Map<String, dynamic>> seeds, {
     int limit = 25,
+    Duration? deadline,
   }) async {
     final requestId = _nextExtensionRequestId('relatedTracks', extensionId);
-    final result = await _channel.invokeMethod('getExtensionRelatedTracks', {
-      'extension_id': extensionId,
-      'seeds': jsonEncode(seeds),
-      'options': jsonEncode({'limit': limit}),
-      'request_id': requestId,
-    });
+    final result = await _withDeadline(
+      _channel.invokeMethod('getExtensionRelatedTracks', {
+        'extension_id': extensionId,
+        'seeds': jsonEncode(seeds),
+        'options': jsonEncode({'limit': limit}),
+        'request_id': requestId,
+      }),
+      deadline,
+      requestId,
+    );
     return _decodeMapListResultAsync(result, 'getExtensionRelatedTracks');
   }
 
@@ -2602,12 +2654,20 @@ class PlatformBridge {
   static Future<Map<String, dynamic>?> getExtensionHomeFeed(
     String extensionId, {
     bool cancelPrevious = false,
+    Duration? deadline,
   }) async {
     final cacheKey = 'homeFeed:${extensionId.trim()}';
     final inFlight = _homeFeedInFlight[cacheKey];
     if (inFlight != null) {
       if (!cancelPrevious) {
-        return _copyNullableStringMap(await inFlight.future);
+        try {
+          return _copyNullableStringMap(
+            await _withDeadline(inFlight.future, deadline, inFlight.requestId),
+          );
+        } on TimeoutException {
+          _log.w('getExtensionHomeFeed passed its deadline');
+          return null;
+        }
       }
       _cancelExtensionRequestUnawaited(inFlight.requestId);
       _homeFeedInFlight.remove(cacheKey);
@@ -2636,7 +2696,12 @@ class PlatformBridge {
     );
     _homeFeedInFlight[cacheKey] = entry;
     try {
-      return _copyNullableStringMap(await future);
+      return _copyNullableStringMap(
+        await _withDeadline(future, deadline, requestId),
+      );
+    } on TimeoutException {
+      _log.w('getExtensionHomeFeed passed its deadline');
+      return null;
     } finally {
       if (identical(_homeFeedInFlight[cacheKey], entry)) {
         _homeFeedInFlight.remove(cacheKey);

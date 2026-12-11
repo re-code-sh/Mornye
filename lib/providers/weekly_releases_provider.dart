@@ -3,6 +3,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mornye/providers/extension_provider.dart';
 import 'package:mornye/providers/library_collections_provider.dart';
 import 'package:mornye/providers/settings_provider.dart';
+import 'package:mornye/providers/startup_settled_provider.dart';
+import 'package:mornye/services/home_extension_requests.dart';
 import 'package:mornye/services/platform_bridge.dart';
 import 'package:mornye/services/weekly_releases.dart';
 import 'package:mornye/utils/provider_resource_ids.dart';
@@ -23,8 +25,11 @@ final homeNewReleasesProvider = StreamProvider.autoDispose<List<WeeklyRelease>>(
       yield const [];
       return;
     }
-    // Before extensions start, the feed is empty rather than checked.
-    final ready = ref.watch(extensionProvider.select((s) => s.isInitialized));
+    // Before extensions start and startup settles, the saved feed shows
+    // rather than a check joining the cold-start work.
+    final ready =
+        ref.watch(extensionProvider.select((s) => s.isInitialized)) &&
+        ref.watch(startupSettledProvider);
     final checked = ready
         ? ref.watch(weeklyReleasesProvider(false).future)
         : null;
@@ -56,6 +61,16 @@ final weeklyReleasesProvider = FutureProvider.autoDispose
       if (!collections.isLoaded || !extensions.isInitialized) {
         return const WeeklyReleaseFeed([]);
       }
+      // A background check that just failed everywhere is not repeated for
+      // a while; a manual refresh always asks.
+      const cooldownKey = 'weeklyReleases';
+      final prefs = await SharedPreferences.getInstance();
+      if (!refresh && homeExtensionCooling(prefs, cooldownKey)) {
+        return WeeklyReleaseService.saved(prefs, collections.favoriteArtists);
+      }
+      // The background check is bounded per artist; a manual refresh keeps
+      // the longer wait a slow catalog may need.
+      final deadline = refresh ? null : homeExtensionDeadline;
       final providers = extensions.extensions
           .where(
             (extension) => extension.enabled && extension.hasMetadataProvider,
@@ -76,6 +91,7 @@ final weeklyReleasesProvider = FutureProvider.autoDispose
                 directProvider,
                 'artist',
                 stripPrefixedResourceId(artist.artistId),
+                deadline: deadline,
               ),
             );
           }
@@ -98,6 +114,7 @@ final weeklyReleasesProvider = FutureProvider.autoDispose
                 provider.id,
                 artist.name,
                 options: {'filter': 'artist', 'limit': 10},
+                deadline: deadline,
               );
               if (cancelled) {
                 throw StateError('Weekly releases request cancelled');
@@ -115,6 +132,7 @@ final weeklyReleasesProvider = FutureProvider.autoDispose
                     provider.id,
                     'artist',
                     stripPrefixedResourceId(id),
+                    deadline: deadline,
                   ),
                 );
               }
@@ -125,9 +143,18 @@ final weeklyReleasesProvider = FutureProvider.autoDispose
           throw StateError('No installed provider can resolve this artist');
         },
       );
-      return service.load(
+      final feed = await service.load(
         collections.favoriteArtists,
         refresh: refresh,
         isCancelled: () => cancelled,
       );
+      if (!refresh && collections.favoriteArtists.isNotEmpty) {
+        if (feed.unavailableArtists.length >=
+            collections.favoriteArtists.length) {
+          await recordHomeExtensionFailure(prefs, cooldownKey);
+        } else {
+          await clearHomeExtensionFailure(prefs, cooldownKey);
+        }
+      }
+      return feed;
     });

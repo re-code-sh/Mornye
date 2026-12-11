@@ -593,8 +593,14 @@ class ExploreNotifier extends Notifier<ExploreState> {
 
 /// Read [extensionId]'s home feed with the same item normalization as Explore.
 /// Return null on failure so callers can retain their cached content.
-Future<List<ExploreSection>?> readExtensionHomeFeed(String extensionId) async {
-  final result = await PlatformBridge.getExtensionHomeFeed(extensionId);
+Future<List<ExploreSection>?> readExtensionHomeFeed(
+  String extensionId, {
+  Duration? deadline,
+}) async {
+  final result = await PlatformBridge.getExtensionHomeFeed(
+    extensionId,
+    deadline: deadline,
+  );
   if (result == null || result['success'] != true) return null;
   final normalized = await compute(
     _normalizeExploreSectionsPayload,

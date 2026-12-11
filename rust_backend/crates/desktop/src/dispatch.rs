@@ -104,6 +104,7 @@ pub(crate) static METHODS: &[Entry] = &[
     pool("customSearchWithExtension", extension_request),
     pool("getExtensionHomeFeed", extension_request),
     pool("getExtensionRelatedTracks", extension_request),
+    pool("getProviderMetadata", extension_request),
     pool("initExtensionSystem", |c, a| {
         null(c.rt.backend.initialize_owner(a))
     }),
@@ -339,15 +340,9 @@ pub(crate) static METHODS: &[Entry] = &[
             a.string("extension_id", ""),
             a.string("query", ""),
             limit(a),
-            30_000,
-        ))
-    }),
-    pool("getProviderMetadata", |c, a| {
-        text(c.owner()?.get_provider_metadata_json(
-            a.string("provider_id", ""),
-            a.string("resource_type", ""),
-            a.string("resource_id", ""),
-            None,
+            a.i64("timeout_ms")
+                .and_then(|value| u64::try_from(value).ok())
+                .unwrap_or(30_000),
         ))
     }),
     pool("findCollectionAcrossExtensions", |c, a| {
@@ -826,6 +821,14 @@ fn extension_request(c: &Ctx<'_>, a: &Args) -> CallResult {
             extension_id,
             a.string("seeds", "[]"),
             a.string("options", ""),
+            Some(lease),
+        ));
+    }
+    if c.method == "getProviderMetadata" {
+        return text(manager.get_provider_metadata_json(
+            a.string("provider_id", ""),
+            a.string("resource_type", ""),
+            a.string("resource_id", ""),
             Some(lease),
         ));
     }

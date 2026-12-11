@@ -15,6 +15,7 @@ import 'package:mornye/providers/home_recommendations_provider.dart';
 import 'package:mornye/providers/library_mixes_provider.dart';
 import 'package:mornye/providers/music_player_provider.dart';
 import 'package:mornye/providers/settings_provider.dart';
+import 'package:mornye/providers/startup_settled_provider.dart';
 import 'package:mornye/services/autoplay_personalization.dart';
 import 'package:mornye/services/autoplay_taste.dart';
 import 'package:mornye/services/collection_suggestions.dart';
@@ -114,6 +115,7 @@ void main() {
     FutureOr<HomeRecommendationFit?> Function(Ref ref)? fit,
     bool learns = false,
     bool byFit = true,
+    bool settled = true,
     List<Override> overrides = const [],
   }) {
     final result = ProviderContainer(
@@ -125,6 +127,7 @@ void main() {
           homeRecommendationFitProvider.overrideWith(fit ?? (ref) => null),
         homeRecommendationOrdersByFitProvider.overrideWith((ref) => byFit),
         settingsProvider.overrideWith(() => FixedSettingsNotifier(settings)),
+        startupSettledProvider.overrideWithBuild((ref, notifier) => settled),
         extensionProvider.overrideWith(_Extensions.new),
         downloadHistoryProvider.overrideWith(_History.new),
         homeRecommendationSeedsProvider.overrideWithValue(
@@ -254,14 +257,23 @@ void main() {
     );
   });
 
-  test('a failed first request stores nothing', () async {
+  test('a failed first request stores nothing and is not retried', () async {
     fail = true;
-    await expectLater(
-      container().read(homeRecommendationsProvider.future),
-      throwsException,
-    );
+    expect(await container().read(homeRecommendationsProvider.future), isEmpty);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.containsKey(_cacheKey), isFalse);
+
+    // The failure is remembered: the next launch inside the cooldown
+    // keeps the empty shelf instead of asking the extension again.
+    fail = false;
+    expect(await container().read(homeRecommendationsProvider.future), isEmpty);
+    expect(requests, isEmpty);
+  });
+
+  test('nothing is asked before startup settles', () async {
+    final read = container(settled: false);
+    expect(await read.read(homeRecommendationsProvider.future), isEmpty);
+    expect(requests, isEmpty);
   });
 
   test('songs from an extension that left are not shown', () async {
@@ -419,7 +431,7 @@ void main() {
   test('the fit is read once startup has settled, and with learning off the '
       'extension\'s order shows at once', () async {
     answer = [for (var i = 0; i < 15; i++) _result('Song $i')];
-    final unsettled = container(learns: true);
+    final unsettled = container(learns: true, settled: false);
     final fit = unsettled.listen(homeRecommendationFitProvider, (_, _) {});
     addTearDown(fit.close);
     await pumpEventQueue();
@@ -490,10 +502,7 @@ void main() {
 
     final read = container(
       learns: true,
-      overrides: [
-        libraryMixesStartupProvider.overrideWithBuild((ref, notifier) => true),
-        musicPlayerRuntimeProvider.overrideWithValue(runtime),
-      ],
+      overrides: [musicPlayerRuntimeProvider.overrideWithValue(runtime)],
     );
     final fit = (await read.read(homeRecommendationFitProvider.future))!;
     expect(fit(_track('New', 'Someone')), isNotNull);

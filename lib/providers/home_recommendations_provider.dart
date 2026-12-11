@@ -8,13 +8,15 @@ import 'package:mornye/providers/download_history_provider.dart';
 import 'package:mornye/providers/extension_provider.dart';
 import 'package:mornye/providers/library_collections_provider.dart';
 import 'package:mornye/providers/library_mixes_provider.dart'
-    show libraryMixesProvider, libraryMixesStartupProvider;
+    show libraryMixesProvider;
 import 'package:mornye/providers/library_song_reads.dart';
 import 'package:mornye/providers/local_library_provider.dart';
 import 'package:mornye/providers/music_player_provider.dart';
 import 'package:mornye/providers/settings_provider.dart';
+import 'package:mornye/providers/startup_settled_provider.dart';
 import 'package:mornye/services/collection_suggestions.dart';
 import 'package:mornye/services/history_database.dart';
+import 'package:mornye/services/home_extension_requests.dart';
 import 'package:mornye/services/home_recommendations.dart';
 import 'package:mornye/services/library_database.dart';
 import 'package:mornye/services/library_mixes.dart' show LibraryMixKind;
@@ -244,7 +246,7 @@ final homeRecommendationFitProvider = FutureProvider<HomeRecommendationFit?>((
   }
   // The lasting taste reads the taste log: not before startup settles, as
   // the Library mixes wait.
-  if (!ref.watch(libraryMixesStartupProvider)) {
+  if (!ref.watch(startupSettledProvider)) {
     return Completer<HomeRecommendationFit?>().future;
   }
   final runtime = ref.read(musicPlayerRuntimeProvider);
@@ -303,6 +305,11 @@ final homeRecommendationCandidatesProvider = FutureProvider<List<Track>>((
       );
   final day = listeningDay(DateTime.now());
   if (usable && cached.day == day) return shown(cached.tracks);
+  // Before startup settles, the last songs show rather than extension
+  // requests joining the shader and Library work of the first seconds.
+  if (!ref.watch(startupSettledProvider)) {
+    return shown(usable ? cached.tracks : const []);
+  }
 
   final pool = await readSeeds();
   final round = homeRecommendationRound(day);
@@ -311,19 +318,23 @@ final homeRecommendationCandidatesProvider = FutureProvider<List<Track>>((
     collectionSuggestionSeeds(pool, round: round),
   );
   if (pool.isEmpty || source == null) return const [];
+  final cooldownKey = 'recommendations:${source.extensionId}';
+  if (homeExtensionCooling(prefs, cooldownKey)) {
+    return shown(usable ? cached.tracks : const []);
+  }
 
   final tracks = await _askRecommendations(
     pool,
     source,
     round: round,
     limit: homeRecommendationKept,
+    deadline: homeExtensionDeadline,
   );
   if (tracks == null) {
-    if (usable) return shown(cached.tracks);
-    // Startup cancels extension reads under way: failing with an Exception,
-    // not an Error, has Riverpod try again in a moment.
-    throw Exception('Home has no recommendations yet');
+    await recordHomeExtensionFailure(prefs, cooldownKey);
+    return shown(usable ? cached.tracks : const []);
   }
+  await clearHomeExtensionFailure(prefs, cooldownKey);
   await prefs.setString(
     _cacheKey,
     HomeRecommendationCache(
@@ -341,6 +352,7 @@ Future<List<Track>?> _askRecommendations(
   CollectionSuggestionSource source, {
   required int round,
   required int limit,
+  Duration? deadline,
 }) async {
   // Searches by artist swallow their failures: none answered is a failure.
   var answered = false;
@@ -355,6 +367,7 @@ Future<List<Track>?> _askRecommendations(
           extensionId,
           seeds,
           limit: limit,
+          deadline: deadline,
         );
         answered = true;
         return results;
@@ -364,6 +377,7 @@ Future<List<Track>?> _askRecommendations(
           extensionId,
           query,
           limit: 15,
+          deadline: deadline,
         );
         answered = true;
         return results;

@@ -3,8 +3,6 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart'
     show compute, mapEquals, visibleForTesting;
-import 'package:flutter/scheduler.dart' show SchedulerBinding;
-import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mornye/models/unified_library_item.dart';
 import 'package:mornye/providers/download_history_provider.dart';
@@ -14,6 +12,7 @@ import 'package:mornye/providers/music_player_provider.dart';
 import 'package:mornye/providers/recent_access_provider.dart'
     show RecentAccessItem, RecentAccessType;
 import 'package:mornye/providers/settings_provider.dart';
+import 'package:mornye/providers/startup_settled_provider.dart';
 import 'package:mornye/services/app_state_database.dart';
 import 'package:mornye/services/autoplay_personalization.dart'
     show AutoplayPreferenceModel;
@@ -95,52 +94,17 @@ bool libraryMixesStale({
 }
 
 /// How long after the first frame the mixes wait before building, so the
-/// Library warmup and its launch scan start first.
+/// Library warmup starts first.
 @visibleForTesting
-const libraryMixesStartupDelay = Duration(seconds: 6);
+const libraryMixesStartupDelay = startupSettledDelay;
 
-/// The longest the mixes then wait for the app to go idle: a screen that
-/// animates for as long as it is open must not hold them back for good.
+/// The longest the mixes then wait for the app to go idle.
 @visibleForTesting
-const libraryMixesIdleTimeout = Duration(seconds: 20);
+const libraryMixesIdleTimeout = startupSettledIdleTimeout;
 
-/// Whether startup has settled enough for the mixes to be built: a few
-/// seconds after the first frame, once no animation runs (or after
-/// [libraryMixesIdleTimeout] more). Until then Home shows the cached mixes
-/// only.
-final libraryMixesStartupProvider = NotifierProvider<_StartupSettled, bool>(
-  _StartupSettled.new,
-);
-
-class _StartupSettled extends Notifier<bool> {
-  @override
-  bool build() {
-    Timer? delay, idle;
-    ref.onDispose(() {
-      delay?.cancel();
-      idle?.cancel();
-    });
-
-    // As the Library warmup does: a pause after the first frame. Then, as
-    // idle-priority work does, no start while an animation runs. A
-    // scheduler task would spin through the event loop for as long as one
-    // runs, so the check repeats each second instead.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!ref.mounted) return;
-      delay = Timer(libraryMixesStartupDelay, () {
-        idle = Timer.periodic(const Duration(seconds: 1), (timer) {
-          if (SchedulerBinding.instance.transientCallbackCount > 0 &&
-              timer.tick < libraryMixesIdleTimeout.inSeconds) {
-            return;
-          }
-          timer.cancel();
-          if (ref.mounted) state = true;
-        });
-      });
-    });
-    return false;
-  }
-}
+/// Whether startup has settled enough for the mixes to be built. Until
+/// then Home shows the cached mixes only.
+final libraryMixesStartupProvider = startupSettledProvider;
 
 /// The day's mixes of the Library's own songs for Home. They are built once
 /// a day on a worker isolate and kept in preferences, so Home reopens to

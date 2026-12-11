@@ -1,10 +1,17 @@
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mornye/models/settings.dart';
 import 'package:mornye/providers/explore_provider.dart';
+import 'package:mornye/providers/extension_provider.dart';
 import 'package:mornye/providers/home_top_picks_provider.dart';
+import 'package:mornye/providers/settings_provider.dart';
+import 'package:mornye/providers/startup_settled_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/fixed_settings.dart';
 
 ExploreItem _item(
   String id, {
@@ -240,4 +247,85 @@ void main() {
       expect(ExploreSection.fromJson(featured.toJson()).isFeatured, isTrue);
     });
   });
+
+  group('provider', () {
+    const channel = MethodChannel('com.zarz.mornye/backend');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var feedCalls = 0;
+    var fail = false;
+
+    const extension = Extension(
+      id: 'example.feed',
+      name: 'example.feed',
+      displayName: 'Example Feed',
+      version: '1.0.0',
+      description: 'Feed',
+      enabled: true,
+      status: 'loaded',
+      capabilities: {'homeFeed': true},
+    );
+
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+      feedCalls = 0;
+      fail = false;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method != 'getExtensionHomeFeed') return null;
+        feedCalls++;
+        if (fail) return jsonEncode({'success': false});
+        return jsonEncode({
+          'success': true,
+          'sections': [
+            {
+              'title': 'Feed',
+              'items': [_item('p1', providerId: 'example.feed').toJson()],
+            },
+          ],
+        });
+      });
+    });
+    tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    ProviderContainer container({bool settled = true}) {
+      final result = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [
+          settingsProvider.overrideWith(() => FixedSettingsNotifier()),
+          extensionProvider.overrideWith(() => _FeedExtensions(extension)),
+          startupSettledProvider.overrideWithBuild((ref, notifier) => settled),
+        ],
+      );
+      addTearDown(result.dispose);
+      return result;
+    }
+
+    test('nothing is asked before startup settles', () async {
+      expect(
+        await container(settled: false).read(homeTopPicksProvider.future),
+        isEmpty,
+      );
+      expect(feedCalls, 0);
+    });
+
+    test('a failed read is empty and not retried in the cooldown', () async {
+      fail = true;
+      expect(await container().read(homeTopPicksProvider.future), isEmpty);
+      expect(feedCalls, 1);
+
+      fail = false;
+      expect(await container().read(homeTopPicksProvider.future), isEmpty);
+      expect(feedCalls, 1);
+    });
+  });
+}
+
+class _FeedExtensions extends ExtensionNotifier {
+  _FeedExtensions(this.extension);
+
+  final Extension extension;
+
+  @override
+  ExtensionState build() =>
+      ExtensionState(extensions: [extension], isInitialized: true);
 }

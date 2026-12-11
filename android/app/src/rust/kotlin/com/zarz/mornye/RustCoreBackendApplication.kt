@@ -25,7 +25,7 @@ internal fun RustCoreBackend.dispatchApplication(method: String, arguments: Any?
             requestRegistry().cancel(string("request_id"))
             return null
         }
-        "customSearchWithExtension", "getExtensionHomeFeed", "getExtensionRelatedTracks" -> {
+        "customSearchWithExtension", "getExtensionHomeFeed", "getExtensionRelatedTracks", "getProviderMetadata" -> {
             val (current, lease) = acquireRequest(string("request_id"))
             return lease.use {
                 try {
@@ -34,6 +34,8 @@ internal fun RustCoreBackend.dispatchApplication(method: String, arguments: Any?
                             current.customSearchJson(string("extension_id"), string("query"), string("options"), it)
                         "getExtensionRelatedTracks" ->
                             current.getExtensionRelatedTracksJson(string("extension_id"), string("seeds"), string("options"), it)
+                        "getProviderMetadata" ->
+                            current.getProviderMetadataJson(string("provider_id"), string("resource_type"), string("resource_id"), it)
                         else -> current.getExtensionHomeFeedJson(string("extension_id"), it)
                     }
                 } finally {
@@ -195,13 +197,7 @@ internal fun RustCoreBackend.dispatchApplication(method: String, arguments: Any?
             string("extension_id"),
             string("query"),
             (args["limit"] as? Number)?.toLong() ?: 20L,
-            30_000uL,
-        )
-        "getProviderMetadata" -> current.getProviderMetadataJson(
-            string("provider_id"),
-            string("resource_type"),
-            string("resource_id"),
-            null,
+            (args["timeout_ms"] as? Number)?.toLong()?.toULong() ?: 30_000uL,
         )
         "searchDeezerByISRC" -> current.searchDeezerByIsrcForItemId(
             string("isrc"),

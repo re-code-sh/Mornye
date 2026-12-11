@@ -668,7 +668,7 @@ final class RustCoreBackend: CoreBackend {
             defer { ownerLock.unlock() }
             try requestRegistryLocked().cancel(id: string("request_id"))
             return nil
-        case "customSearchWithExtension", "getExtensionHomeFeed", "getExtensionRelatedTracks":
+        case "customSearchWithExtension", "getExtensionHomeFeed", "getExtensionRelatedTracks", "getProviderMetadata":
             let (current, lease) = try acquireRequest(string("request_id"))
             defer { lease.release() }
             if method == "customSearchWithExtension" {
@@ -676,6 +676,9 @@ final class RustCoreBackend: CoreBackend {
             }
             if method == "getExtensionRelatedTracks" {
                 return try current.getExtensionRelatedTracksJson(extensionId: string("extension_id"), seedsJson: string("seeds"), optionsJson: string("options"), lease: lease)
+            }
+            if method == "getProviderMetadata" {
+                return try current.getProviderMetadataJson(providerId: string("provider_id"), resourceType: string("resource_type"), resourceId: string("resource_id"), lease: lease)
             }
             return try current.getExtensionHomeFeedJson(extensionId: string("extension_id"), lease: lease)
         case "initExtensionSystem": try initializeOwner(args); return nil
@@ -790,9 +793,7 @@ final class RustCoreBackend: CoreBackend {
         case "searchTracksWithMetadataProviders":
             return try current.searchMetadataProviders(query: string("query"), limit: (args["limit"] as? NSNumber)?.int64Value ?? 20, includeExtensions: args["include_extensions"] as? Bool ?? true, itemId: "", timeoutMs: 30000)
         case "searchTracksWithMetadataProvider":
-            return try current.searchMetadataProvider(extensionId: string("extension_id"), query: string("query"), limit: (args["limit"] as? NSNumber)?.int64Value ?? 20, timeoutMs: 30000)
-        case "getProviderMetadata":
-            return try current.getProviderMetadataJson(providerId: string("provider_id"), resourceType: string("resource_type"), resourceId: string("resource_id"), lease: nil)
+            return try current.searchMetadataProvider(extensionId: string("extension_id"), query: string("query"), limit: (args["limit"] as? NSNumber)?.int64Value ?? 20, timeoutMs: (args["timeout_ms"] as? NSNumber)?.uint64Value ?? 30000)
         case "findCollectionAcrossExtensions":
             return try current.findCollectionAcrossExtensionsJson(requestJson: arguments as? String ?? "{}", lease: nil)
         case "handleURLWithExtension": return try current.handleUrlJson(url: string("url"))

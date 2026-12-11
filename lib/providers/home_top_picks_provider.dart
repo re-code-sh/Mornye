@@ -7,6 +7,8 @@ import 'package:mornye/models/settings.dart';
 import 'package:mornye/providers/explore_provider.dart';
 import 'package:mornye/providers/extension_provider.dart';
 import 'package:mornye/providers/settings_provider.dart';
+import 'package:mornye/providers/startup_settled_provider.dart';
+import 'package:mornye/services/home_extension_requests.dart';
 import 'package:mornye/services/listening_statistics.dart' show listeningDay;
 import 'package:mornye/utils/logger.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -99,9 +101,11 @@ final homeTopPicksExtensionProvider = Provider<String?>((ref) {
   ], homeFeed);
 });
 
-/// A day's random extension playlists and albums, kept for that day. A failed
-/// read falls back on the last day's picks and is tried again on the next
-/// launch.
+/// A day's random extension playlists and albums, kept for that day. The
+/// read waits until startup has settled, is bounded by
+/// [homeExtensionDeadline], and a failure falls back on the last day's
+/// picks and leaves the extension alone for [homeExtensionCooldown]
+/// instead of retrying through the cold start.
 final homeTopPicksProvider = FutureProvider<List<ExploreItem>>((ref) async {
   final extensionId = ref.watch(homeTopPicksExtensionProvider);
   if (extensionId == null) return const [];
@@ -110,18 +114,27 @@ final homeTopPicksProvider = FutureProvider<List<ExploreItem>>((ref) async {
   final cached = _decode(prefs.getString(_cacheKey));
   final usable = cached?.extensionId == extensionId ? cached : null;
   if (usable != null && usable.day == day) return usable.items;
+  // Before startup settles, the last picks show rather than a network
+  // request joining the shader and Library work of the first seconds.
+  if (!ref.watch(startupSettledProvider)) return usable?.items ?? const [];
+  final cooldownKey = 'topPicks:$extensionId';
+  if (homeExtensionCooling(prefs, cooldownKey)) {
+    return usable?.items ?? const [];
+  }
   List<ExploreSection>? sections;
   try {
-    sections = await readExtensionHomeFeed(extensionId);
+    sections = await readExtensionHomeFeed(
+      extensionId,
+      deadline: homeExtensionDeadline,
+    );
   } on Object catch (error, stack) {
     _log.w('Could not read Top Picks playlists: $error\n$stack');
   }
   if (sections == null) {
-    if (usable != null) return usable.items;
-    // Startup clears the bridge's caches and cancels reads under way: failing
-    // with an Exception, not an Error, has Riverpod try again in a moment.
-    throw Exception('Top Picks have no playlists yet');
+    await recordHomeExtensionFailure(prefs, cooldownKey);
+    return usable?.items ?? const [];
   }
+  await clearHomeExtensionFailure(prefs, cooldownKey);
   final items = pickTopPicks(sections, day);
   // The picks kept before albums were among them.
   await prefs.remove('home_top_picks_v2');
