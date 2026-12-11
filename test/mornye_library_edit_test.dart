@@ -325,9 +325,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Loved shows the loved count and opens Loved', (
-    tester,
-  ) async {
+  testWidgets('Loved shows the loved count and opens Loved', (tester) async {
     await _pump(tester, lovedCount: 3);
     expect(
       find.byWidgetPredicate(
