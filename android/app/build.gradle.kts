@@ -251,6 +251,8 @@ val buildDolbyDecoder = tasks.register<Exec>("buildDolbyDecoder") {
     inputs.files(script, rootProject.file("../scripts/media3_ac4.patch"))
     inputs.property("media3", media3)
     inputs.property("abis", rustAndroidAbis)
+    inputs.property("skipDolbyDecoder",
+        providers.environmentVariable("MORNYE_SKIP_DOLBY_DECODER").orElse(""))
     inputs.property("ndkVersion", android.ndkVersion.orEmpty())
     outputs.dirs(dolbyDecoderDir.map { it.dir("java") }, dolbyDecoderDir.map { it.dir("jni") })
 }

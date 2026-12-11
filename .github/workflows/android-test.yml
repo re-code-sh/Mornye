@@ -200,6 +200,10 @@ jobs:
           echo "Tag $tag -> versionName $version_name, versionCode $version_code"
 
       - name: Build test APKs (arm64 and arm32)
+        env:
+          # The FFmpeg source for the native Dolby decoder vanished
+          # upstream (ferrellsl/ffmpeg-ac4 is 404); test APKs skip it.
+          MORNYE_SKIP_DOLBY_DECODER: "1"
         run: |
           set -euo pipefail
           build_args=()

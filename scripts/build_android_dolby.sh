@@ -24,15 +24,6 @@ fetch() {
     fi
 }
 
-revision=7c650ca1dd1928c4d521fd905d52571d2e8035ae
-source_dir="$work/FFmpeg-$revision"
-fetch "https://codeload.github.com/ferrellsl/ffmpeg-ac4/tar.gz/$revision" "$work/ffmpeg.tar.gz" \
-    7a8736189ca326f071db3e44f5d38eb7165b5aa41b3ffdec1fe8fb05afb4c0d8
-mkdir -p "$source_dir"
-tar -xzf "$work/ffmpeg.tar.gz" --strip-components=1 -C "$source_dir"
-# The source archive records these shell tools as ordinary data files.
-chmod +x "$source_dir/configure" "$source_dir"/ffbuild/*.sh
-
 base="https://raw.githubusercontent.com/androidx/media/$media3/libraries/decoder_ffmpeg/src/main"
 while read -r hash name; do
     fetch "$base/java/androidx/media3/decoder/ffmpeg/$name" "$work/$name" "$hash"
@@ -44,6 +35,29 @@ done <<'FILES'
 a0843232be53210aefe97d8bc0a0268ac781cc7ce72e2d47bf42cd07f8048880 FfmpegLibrary.java
 FILES
 patch -s -d "$java" -p0 < "$script_dir/media3_ac4.patch"
+
+# Test builds may skip the native decoder: the Java renderer still
+# compiles and reports itself unavailable without libffmpegJNI, so only
+# software AC-3/AC-4/ALAC decoding is missing. The FFmpeg source this
+# fetches has vanished upstream (ferrellsl/ffmpeg-ac4 returns 404), which
+# otherwise blocks every fresh build.
+if [[ "${MORNYE_SKIP_DOLBY_DECODER:-}" == "1" ]]; then
+    for abi in "$@"; do
+        mkdir -p "$output/jni/$abi"
+    done
+    echo "Skipping the native Dolby decoder (MORNYE_SKIP_DOLBY_DECODER=1)"
+    exit 0
+fi
+
+revision=7c650ca1dd1928c4d521fd905d52571d2e8035ae
+source_dir="$work/FFmpeg-$revision"
+fetch "https://codeload.github.com/ferrellsl/ffmpeg-ac4/tar.gz/$revision" "$work/ffmpeg.tar.gz" \
+    7a8736189ca326f071db3e44f5d38eb7165b5aa41b3ffdec1fe8fb05afb4c0d8
+mkdir -p "$source_dir"
+tar -xzf "$work/ffmpeg.tar.gz" --strip-components=1 -C "$source_dir"
+# The source archive records these shell tools as ordinary data files.
+chmod +x "$source_dir/configure" "$source_dir"/ffbuild/*.sh
+
 fetch "$base/jni/ffmpeg_jni.cc" "$work/ffmpeg_jni.cc" \
     68e6919f91cf810a86ee44ca8d045e60df2e45b31a75ed2985b8100043e4ad4b
 
